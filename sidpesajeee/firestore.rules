@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helper functions ─────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.email == 'pesaje.zonanorte@gmail.com';
+    }
+
+    function isOwner(resource) {
+      return isAuthenticated() && request.auth.uid == resource.data.creadoPor;
+    }
+
+    function isRequestCreator(resource) {
+      return isAuthenticated() && request.auth.uid == resource.data.createdBy;
+    }
+
+    // ─── mensajes_contacto (legacy — preserved) ──────────────
+    match /mensajes_contacto/{msgId} {
+      allow create: if isAuthenticated();
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.email_verificado == request.auth.token.email);
+      allow update: if isAdmin() || isOwner(resource);
+      allow delete: if isAdmin();
+    }
+
+    // ─── clientes ─────────────────────────────────────────────
+    // Doc ID = UID (not email) to avoid encoding issues
+    match /clientes/{uid} {
+      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == uid);
+      allow create, update: if isAuthenticated() && request.auth.uid == uid;
+      allow delete: if isAdmin();
+    }
+
+    // ─── tecnicos (legacy catalog) ────────────────────────────
+    match /tecnicos/{tecnicoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // ─── tiposServicio (legacy catalog) ───────────────────────
+    match /tiposServicio/{tipoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // ─── servicios (legacy) ───────────────────────────────────
+    match /servicios/{servicioId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin();
+      allow update: if isAdmin() && isOwner(resource);
+      allow delete: if isAdmin() && isOwner(resource);
+    }
+
+    // ─── agenda (legacy) ──────────────────────────────────────
+    match /agenda/{tecnicoId}/{fecha}/{servicioId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // NEW COLLECTIONS — Unified Request Platform
+    // ═══════════════════════════════════════════════════════════
+
+    // ─── requests ─────────────────────────────────────────────
+    match /requests/{requestId} {
+      allow create: if isAuthenticated();
+      allow read: if isAdmin() || isRequestCreator(resource);
+      allow update: if isAdmin() || (isRequestCreator(resource) &&
+        // Clients can only change status to reschedule_pending or cancelled
+        (request.resource.data.status in ['reschedule_pending', 'cancelled'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ─── chats ────────────────────────────────────────────────
+    // Messages subcollection
+    match /chats/{chatId}/messages/{messageId} {
+      allow create: if isAuthenticated();
+      allow read: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    // Reader tracking subcollection
+    match /chats/{chatId}/readers/{userId} {
+      allow read: if isAuthenticated() && request.auth.uid == userId;
+      allow write: if isAuthenticated() && request.auth.uid == userId;
+    }
+  }
+}
